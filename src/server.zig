@@ -4,7 +4,7 @@ const config = @import("config.zig");
 const errorz = @import("error");
 const http = @import("http.zig");
 const dns = @import("dns.zig");
-const c = @import("cimports.zig").c;
+const c = @import("c");
 
 const prom = @import("metrics");
 

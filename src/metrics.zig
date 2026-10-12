@@ -10,13 +10,15 @@ pub const Metrics = struct {
     latency_sum: std.atomic.Value(u64),
 
     pub fn init() Metrics {
-        return .{
+        var m = Metrics{
             .requests_success = .init(0),
             .requests_error = .init(0),
-            .latency_buckets = [_]std.atomic.Value(u64){.init(0)} ** LATENCY_BUCKETS_MS.len,
+            .latency_buckets = undefined,
             .latency_count = .init(0),
             .latency_sum = .init(0),
         };
+        for (&m.latency_buckets) |*b| b.* = .init(0);
+        return m;
     }
 
     pub fn recordSuccess(self: *Metrics) void {

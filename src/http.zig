@@ -4,7 +4,7 @@ const posix = std.posix;
 const config = @import("config.zig");
 const errorz = @import("error");
 const dns = @import("dns.zig");
-const c = @import("cimports.zig").c;
+const c = @import("c");
 
 const Allocator = std.mem.Allocator;
 const Error = errorz.Error;
