@@ -34,30 +34,33 @@ pub const Server = struct {
         if (c.wolfSSL_Init() != c.SSL_SUCCESS) {
             return Error.SslInitFailed;
         }
+        errdefer _ = c.wolfSSL_Cleanup();
 
         const ctx = c.wolfSSL_CTX_new(c.wolfTLSv1_3_server_method()) orelse
             return Error.SslInitFailed;
+        errdefer c.wolfSSL_CTX_free(ctx);
 
         if (c.wolfSSL_CTX_use_certificate_file(ctx, server_config.ssl.cert_file.ptr, c.SSL_FILETYPE_PEM) != c.SSL_SUCCESS) {
-            c.wolfSSL_CTX_free(ctx);
             return Error.CertLoadFailed;
         }
 
         if (c.wolfSSL_CTX_use_PrivateKey_file(ctx, server_config.ssl.key_file.ptr, c.SSL_FILETYPE_PEM) != c.SSL_SUCCESS) {
-            c.wolfSSL_CTX_free(ctx);
             return Error.KeyLoadFailed;
         }
 
         const https_server_addr = net.IpAddress.parseIp4(server_config.server.listen_address, server_config.server.listen_port) catch |err| {
             std.debug.print("An error occurred while resolving the IP address: {}\n", .{err});
-            c.wolfSSL_CTX_free(ctx);
             return Error.ServerListenFailed;
         };
 
         const ephemeral: net.IpAddress = .{ .ip4 = net.Ip4Address.unspecified(0) };
         const listener_socket = try ephemeral.bind(io, .{ .mode = .dgram });
+        errdefer listener_socket.close(io);
+
         const dns_server_addr = try net.IpAddress.parseIp4(server_config.dns.server, server_config.dns.port);
-        const dns_pool = try dns.ConnectionPool.init(io, allocator, dns_server_addr, server_config.dns.pool_size);
+        var dns_pool = try dns.ConnectionPool.init(io, allocator, dns_server_addr, server_config.dns.pool_size);
+        errdefer dns_pool.deinit();
+
         const listener = try https_server_addr.listen(io, .{});
 
         return Server{ .listener = listener, .listener_socket = listener_socket, .https_server_addr = https_server_addr, .dns_server_addr = dns_server_addr, .ctx = ctx, .allocator = allocator, .dns_pool = dns_pool, .config = server_config, .io = io, .semaphore = .{ .permits = server_config.server.max_concurrent_connections }, .metrics = metrics };

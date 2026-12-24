@@ -23,6 +23,8 @@ pub const ConnectionPool = struct {
     pub fn init(io: std.Io, allocator: Allocator, dns_addr: net.IpAddress, pool_size: u32) !Self {
         var pool = Self{ .sockets = try std.ArrayListUnmanaged(net.Socket).initCapacity(allocator, pool_size), .state = try std.ArrayListUnmanaged(SocketState).initCapacity(allocator, pool_size), .dns_addr = dns_addr, .allocator = allocator, .io = io, .semaphore = .{ .permits = pool_size } };
 
+        errdefer pool.deinit();
+
         const ephemeral: net.IpAddress = .{ .ip4 = net.Ip4Address.unspecified(0) };
         for (0..pool_size) |_| {
             const sock = try ephemeral.bind(io, .{ .mode = .dgram });

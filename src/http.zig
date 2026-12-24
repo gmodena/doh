@@ -15,6 +15,8 @@ const PATH_HEADER = ":path";
 
 const DOH_PATH = "/dns-query";
 
+const shutdown_max_attempts = 4;
+
 pub fn decodeUrlSafeBase64(allocator: std.mem.Allocator, encoded: []const u8) ![]u8 {
     const padding_needed = (4 - (encoded.len % 4)) % 4;
 
@@ -61,7 +63,7 @@ pub const SslConnection = struct {
 
     pub fn init(ctx: *c.WOLFSSL_CTX, socket_fd: std.posix.fd_t) !SslConnection {
         const ssl = c.wolfSSL_new(ctx) orelse return Error.SslInitFailed;
-        errdefer c.wolfSSL_Free(ssl);
+        errdefer c.wolfSSL_free(ssl);
 
         var h2_alpn_buf: [2]u8 = "h2".*;
         const h2_alpn = &h2_alpn_buf;
@@ -112,16 +114,17 @@ pub const SslConnection = struct {
 
     pub fn cleanup(self: *Self) void {
         if (self.ssl) |ssl| {
-            while (true) {
+            var attempts: u32 = 0;
+            while (attempts < shutdown_max_attempts) : (attempts += 1) {
                 const ret: c_int = c.wolfSSL_shutdown(ssl);
-                if (ret == 1) break;
-                if (ret == 2) continue;
-                if (ret == 0) continue;
+                if (ret == c.SSL_SUCCESS) break;
+                if (ret == c.WOLFSSL_SHUTDOWN_NOT_DONE) continue;
 
                 const err: c_int = c.wolfSSL_get_error(ssl, ret);
-                var buffer: [80]u8 = std.mem.zeroes([80]u8);
-                _ = c.wolfSSL_ERR_error_string(@intCast(err), &buffer[0]);
-                std.log.err("SSL shutdown failed. ret={}, error_code={}. {s}", .{ ret, err, buffer });
+                var buffer: [c.WOLFSSL_MAX_ERROR_SZ]u8 = std.mem.zeroes([c.WOLFSSL_MAX_ERROR_SZ]u8);
+                _ = c.wolfSSL_ERR_error_string(@as(c_ulong, @bitCast(@as(c_long, err))), &buffer[0]);
+                std.log.err("SSL shutdown failed. ret={}, error_code={}. {s}", .{ ret, err, std.mem.sliceTo(&buffer, 0) });
+                break;
             }
             c.wolfSSL_free(ssl);
             self.ssl = null;
