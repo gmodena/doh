@@ -6,53 +6,109 @@ const prom = @import("metrics");
 const test_cert_path = "/tmp/test_cert.pem";
 const test_key_path = "/tmp/test_key.pem";
 
-// self-signed cert for testing
+// Throwaway self-signed cert/key for testing only (CN=localhost, RSA-2048).
+// Must be a loadable pair: tests that exercise init steps *after* the SSL
+// context setup depend on wolfSSL accepting these.
 const test_cert_content =
     \\-----BEGIN CERTIFICATE-----
-    \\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
+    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
+    \\9ZCkpkqKrn0DieVuujJt
     \\-----END CERTIFICATE-----
     \\
 ;
 
 const test_key_content =
     \\-----BEGIN PRIVATE KEY-----
-    \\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
+    \\MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDPU4f8rg5rNH3F
+    \\ZqKhWRbOE8KcLJ0gOgM5SO4uWTNDKUbE1OjCueAB5TGm487cJirtoMgDbeS4YnW8
+    \\9trBl94vsUx1ChQ3OJyWxW3ITudiFKwZPuuuCeSzBRpFBEfeoI7F/9RgLibVczTK
+    \\FeKrszaTbrw02ObtayqcqGTSuC5oSwRXmXa8vc0b7smOdpzfXhYrZF4P4my+P25X
+    \\qJ7kHwflrsPvd5D0w13jJpVmgAqKV2y2xPtH5KCkWDJBkDRrxSCiMSuPKnVqqCRo
+    \\oRCCWES1E4WvDJlRYYsClaA2Q2vr7QS8bTdJ9OJVvk2ASFakX26C1Nl68uv6Hs4m
+    \\/e0723wRAgMBAAECggEAQDOfRE2IFIWkPulKCkniyH0RAjjEjXK5hddCPqMLv0v8
+    \\aL5/t7FEn4GgbwxThhPhrkVgOsOglMKUsCgHVPTY7o7qXMH6waDryLqphOJ+P36k
+    \\TosQA4x3wEIfwOiS8utoWwMeeoxAJVAwNDYzw7TS/TPI31qdpD7P6sQwuJolcNDf
+    \\VFbZOREsjLTJfjo6QHlpnpp0Y6icfvy4LDYj1eeYHUoNzO1I4AwQfLbrm8ghJ/JP
+    \\/xJ59WTRhOU8PCS9KQ1cBI8/A6wE2RnhglCUkLMzSneVnti/gtepy2LQWhflrrV+
+    \\LlKaL7uKIaOH9eGf/ELUKV1i7n2Ik7BhU9zbvf97kwKBgQDx4w2/A2M42ujvsmL2
+    \\skuVDm7w+XESafDgtK4Lq9w8WZbEDrJkOus6o+owCQsfrgWPKlQPlWi7yHjmxKag
+    \\Cu82CNM0Dy7y24OG/heY8/S1A6Q09T0SYo0Iqb5SJxtJ5nNTMqwE+48saxjjCRyi
+    \\g46v3RJLyt7BG+dZ5bw+zeRjQwKBgQDbbEMkCZNSp7LaXtB9uDfSi1OA2k+E+7H+
+    \\6D785sR08HG/smlok4+PpoDxrVvUFaoiZ6u/M7njSSPYbBd1ypSmPLZHPFTwQewG
+    \\perel5tI7muGDa865jzTy/Ha3FZMLuX7YmAuHtHd8HprP6q7GVgDwJPISfRHG8mO
+    \\+0BcolysGwKBgEEElx1Q+8q8jQBhItjM9CQMzSVY51vbvjOoXWAlwf0215+7k5f9
+    \\fl000i43QBYz4Kqq5g2KS6yuJlFhaqh6R/JuTNchfa0p9CDFC/LBIHXHlMvnX5Mh
+    \\imdZuR68BEnI+BbU+Age1k1KPFZKjLfiROhgtBpLXbTqmzU+22rGTS2hAoGAK7j3
+    \\6/9odsjpz6+i9do2bWLL4doejE4nGrcmjfhh3zdmQx+G94qnyaUQ/pdfu/QRMcfc
+    \\pj3lZY/Wb7KiPht+4V0pqSoxdqp8IJsBIReunqq7jDu/1gm4xy9VYxoSrB2QQDZL
+    \\GgWUJhhcHHDUUXHsYtsF15w868pysGYKXisQMk8CgYEAl6RDXQdwZanDYWxD4Kc4
+    \\cotorUJzkRBmndT5/SJDTP1eXJMlwU7/p6gHHFM8fT3w48OuNvN7bNhXKWTZpMiL
+    \\MaWEo+ech8R5cjhkeQUA3jQuSg/RiZBOnqXfbhvYIcXk4gI/Xbql8Xi7esTKEBci
+    \\zhoTfZxVOQ6KSIQOcn/DGpA=
     \\-----END PRIVATE KEY-----
     \\
 ;
 
-fn createTestCerts() !void {
-    const file_cert = try std.fs.cwd().createFile(test_cert_path, .{});
-    defer file_cert.close();
-    try file_cert.writeAll(test_cert_content);
-
-    const file_key = try std.fs.cwd().createFile(test_key_path, .{});
-    defer file_key.close();
-    try file_key.writeAll(test_key_content);
+fn createTestCerts(io: std.Io) !void {
+    const cwd = std.Io.Dir.cwd();
+    try cwd.writeFile(io, .{ .sub_path = test_cert_path, .data = test_cert_content });
+    try cwd.writeFile(io, .{ .sub_path = test_key_path, .data = test_key_content });
 }
 
-fn cleanupTestCerts() void {
-    std.fs.cwd().deleteFile(test_cert_path) catch {};
-    std.fs.cwd().deleteFile(test_key_path) catch {};
+fn cleanupTestCerts(io: std.Io) void {
+    const cwd = std.Io.Dir.cwd();
+    cwd.deleteFile(io, test_cert_path) catch {};
+    cwd.deleteFile(io, test_key_path) catch {};
+}
+
+// A Config backed entirely by string literals: nothing to free, and the paths
+// stay NUL-terminated for the wolfSSL calls in Server.init that take `.ptr`.
+fn testConfig() server.Config {
+    return .{
+        .server = .{
+            .listen_address = "127.0.0.1",
+            .listen_port = 8443,
+            .metrics_port = 8192,
+            .max_concurrent_connections = 100,
+            .connection_timeout_ms = 30000,
+            .max_retry_attempts = 3,
+            .retry_delay_ms = 100,
+        },
+        .dns = .{
+            .server = "8.8.8.8",
+            .port = 53,
+            .pool_size = 10,
+            .response_size = 4096,
+            .socket_timeout_ms = 5000,
+        },
+        .ssl = .{
+            .cert_file = test_cert_path,
+            .key_file = test_key_path,
+            .handshake_timeout_ms = 5000,
+            .handshake_max_attempts = 5,
+        },
+        .http = .{
+            .buffer_size = 1460,
+            .cache_control_max_age = 300,
+            .max_concurrent_streams = 100,
+            .initial_window_size = 65536,
+        },
+    };
 }
 
 // Unit Tests
@@ -162,6 +218,36 @@ test "Server init: invalid certificate path" {
     var metrics = prom.Metrics.init();
     const result = server.Server.init(std.testing.io, testing.allocator, config, &metrics);
     try testing.expectError(error.CertLoadFailed, result);
+}
+
+// Regression: Server.init must release everything it acquired when a *later*
+// init step fails. listen() is the last step, so a failure there used to leak
+// the DNS connection pool. In main() that tripped the DebugAllocator leak
+// check, which aborted with "panic: leak" and hid the real error.
+// testing.allocator fails this test if the pool is leaked again.
+test "Server init: releases resources when listen fails" {
+    const io = std.testing.io;
+
+    try createTestCerts(io);
+    defer cleanupTestCerts(io);
+
+    // Hold an ephemeral port so Server.init's listen() is guaranteed to fail.
+    // Server.init listens without reuse_address, so the collision is reliable.
+    var squatted_addr = try std.Io.net.IpAddress.parseIp4("127.0.0.1", 0);
+    var squatter = try squatted_addr.listen(io, .{});
+    defer squatter.deinit(io);
+
+    var sockaddr: std.posix.sockaddr.in = undefined;
+    var sockaddr_len: std.posix.socklen_t = @sizeOf(@TypeOf(sockaddr));
+    const rc = std.posix.system.getsockname(squatter.socket.handle, @ptrCast(&sockaddr), &sockaddr_len);
+    try testing.expectEqual(std.posix.E.SUCCESS, std.posix.errno(rc));
+
+    var config = testConfig();
+    config.server.listen_port = std.mem.bigToNative(u16, sockaddr.port);
+
+    var metrics = prom.Metrics.init();
+    const result = server.Server.init(io, testing.allocator, config, &metrics);
+    try testing.expectError(error.AddressInUse, result);
 }
 
 test "decodeUrlSafeBase64: URL-safe characters" {
